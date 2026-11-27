@@ -417,6 +417,7 @@ TLB::translate(const RequestPtr &req,
 
             pageAlignedVaddr = concAddrPcid(pageAlignedVaddr, pcid);
             TlbEntry *entry = lookup(pageAlignedVaddr);
+            if (translation) translation->statsLookup(0, entry != nullptr);
 
             if (mode == BaseMMU::Read) {
                 stats.rdAccesses++;

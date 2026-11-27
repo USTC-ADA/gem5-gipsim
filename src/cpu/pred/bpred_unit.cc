@@ -362,6 +362,9 @@ BPredUnit::commitBranch(ThreadID tid, PredictorHistory* &hist)
 {
 
     stats.committed[tid][hist->type]++;
+    if (!hist->mispredict) ++stats.correctCount;
+    else if (hist->condPred != hist->actuallyTaken) ++stats.directionErrorCount;
+    else ++stats.targetErrorCount;
     if (hist->mispredict) {
         stats.mispredicted[tid][hist->type]++;
         // stats for identifying miss-prediction due to BTB or predictor
@@ -521,6 +524,12 @@ BPredUnit::squash(const InstSeqNum &squashed_sn,
         // the branch actually commits.
 
         // Remember the correct direction and target for the update at commit.
+        // For predictions spanning an ROI reset, count only correction waits
+        // after the reset.
+        if (!hist->mispredict) {
+            stats.mispredictResolutionTicks +=
+                curTick() - std::max(hist->predictionTick, stats.resetTick);
+        }
         hist->mispredict = true;
         hist->actuallyTaken = actually_taken;
         set(hist->target,  corr_target);
@@ -639,6 +648,12 @@ BPredUnit::dump()
 
 BPredUnit::BPredUnitStats::BPredUnitStats(BPredUnit *bp)
     : statistics::Group(bp),
+      ADD_STAT(correctCount, statistics::units::Count::get(), "Correct committed branch predictions"),
+      ADD_STAT(directionErrorCount, statistics::units::Count::get(), "Committed branches with incorrect raw direction"),
+      ADD_STAT(targetErrorCount, statistics::units::Count::get(), "Committed branches with correct direction but missing or incorrect target"),
+      ADD_STAT(mispredictResolutionTicks, statistics::units::Tick::get(), "Prediction to first correction; includes speculative branches and overlaps execution"),
+      ADD_STAT(recoveryWaitTicks, statistics::units::Tick::get(), "Fetch recovery waits following control-flow correction"),
+      ADD_STAT(totalWaitTicks, statistics::units::Tick::get(), "Cumulative resolution and fetch recovery intervals; overlaps execution"),
       ADD_STAT(lookups, statistics::units::Count::get(),
               "Number of BP lookups"),
       ADD_STAT(squashes, statistics::units::Count::get(),
@@ -696,6 +711,7 @@ BPredUnit::BPredUnitStats::BPredUnitStats(BPredUnit *bp)
 
 {
     using namespace statistics;
+    totalWaitTicks = mispredictResolutionTicks + recoveryWaitTicks;
     BTBHitRatio.precision(6);
 
     lookups

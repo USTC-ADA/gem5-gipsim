@@ -66,6 +66,7 @@
 #include "mem/cache/write_queue.hh"
 #include "mem/cache/write_queue_entry.hh"
 #include "mem/packet.hh"
+#include "mem/event_stats.hh"
 #include "mem/packet_queue.hh"
 #include "mem/qport.hh"
 #include "mem/request.hh"
@@ -1048,6 +1049,7 @@ class BaseCache : public ClockedObject
     struct CacheStats : public statistics::Group
     {
         CacheStats(BaseCache &c);
+        RequestEventStats events;
 
         void regStats() override;
 

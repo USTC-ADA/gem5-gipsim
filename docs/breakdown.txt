@@ -1,0 +1,104 @@
+Event statistics and commit-side cycle classification
+
+Statistics are written directly to the existing stats.txt. ROI boundaries use
+m5.stats.reset/dump. CPU, cache, MMU, and DRAM timing schedules are unchanged.
+Cumulative latencies are measured in ticks. To convert them to CPU cycles,
+divide by the corresponding CPU clock period in config.ini; neither the DRAM
+clock nor host time is a substitute for the CPU clock.
+
+branchPred.correctCount/directionErrorCount/targetErrorCount count mutually
+exclusive outcomes for branches that ultimately commit. Direction is determined
+by condPred before the BTB lookup. mispredictResolutionTicks measures the time
+from prediction to the first correction; recoveryWaitTicks measures fetch
+squash recovery waits; totalWaitTicks is their sum. The last two include actual
+speculative-path corrections, not just branches that eventually commit; they
+are not mutually exclusive CPU stall cycles. Predictions spanning a reset count
+only the interval from reset to the first correction, excluding waits from the
+previous ROI.
+
+mmu.instruction_events/data_events use a shared asynchronous translation callback
+proxy for request statistics. hit/l2_hit, table_walk, queued_recheck, and bypass
+are separate outcomes. table_walk counts successful requests that enter the
+walker path without reusing an existing translation during a queued recheck.
+faultCount is separate and excluded from successful-outcome distributions. ARM
+preserves actual lookup-level hits; partial hits still require a walk. PTE reads
+are not counted as walks.
+
+Each cache level records cache.events: hit, pending_fill (MSHR merging), and
+miss. Permission/coherence transactions may enter an MSHR, so this event set
+differs from GIPSim's, which lacks a complete coherence protocol. Cache counts
+measure request arrivals; completed counts requests that finish and contribute
+latency. MMU callbacks count final outcomes at completion, while DRAM counts
+bursts when they enter service. Counts taken at these different boundaries must
+not be added together. In-flight requests spanning a reset count only subsequent
+wait time; arrival counts must not be used directly to average completed
+latencies. Evictions/writebacks needing no response record only entry acceptance
+cost, without inventing asynchronous response completion times. Uncacheable
+requests are classified separately as bypass, not ordinary cache misses.
+Uncacheable reads complete their statistics on the MSHR response path; writes do
+so on the dedicated write-response path. Both release in-flight request records.
+
+DRAM events record row_hit/row_closed/row_conflict from each serviced burst's
+row state, with separate read/write counts and latency from controller entry to
+readyTime. Write requests save source metadata in advance, avoiding access to a
+possibly freed original Packet when the burst executes later. Burst counts
+differ from the CPU's original memory-access counts. Sources are
+instruction/data/page_table/prefetch/writeback; each level counts independently,
+and these counts must not be added together.
+Prefetch origin is preserved across levels by the Request's software-prefetch
+flag or hardware-prefetch taskId, regardless of whether a lower-level Packet
+still uses a prefetch command. Local hardware prefetches also enter cache.events
+after leaving the queue: an existing cache copy counts as hit, while an existing
+MSHR/write-buffer copy counts as pending_fill. These redundant prefetches are
+dropped immediately with zero wait. Prefetches that allocate an MSHR count as
+miss, with latency accounted for when the fill returns. Software prefetches also
+count as pending_fill when an MSHR already exists; independent fills contribute
+their actual fill-completion latency. Even if a software prefetch has already
+responded to the core, its internal fill request is accounted for when it
+actually completes and is deleted, so the statistics table does not retain
+completed requests. A hardware prefetch is cancelled if an upward snoop finds
+a clean copy above, so no fill response will arrive. That path releases the
+statistics record before deleting the Packet and counts it separately as
+cancelled, excluding it from completed and response-wait statistics.
+NoncoherentCache uses the same entry accounting as Cache, with CPU and prefetch
+responses completed separately.
+Each dump reports inflight (the actual statistics-table size), inflightAtReset
+(requests retained across reset), and duplicateBegins (duplicate registrations,
+which should be zero). Each group should satisfy:
+  sum(counts) + inflightAtReset = sum(completed) + sum(cancelled) + inflight
+Conservation alone does not prove the absence of leaks: also check that inflight
+does not exceed actual MSHR/write-buffer request capacity, or is zero after all
+requests complete. The statistics table is not cleared to hide unaccounted
+requests. This scope excludes candidate addresses filtered out before leaving
+the prefetch queue.
+
+Per-core breakdown.stateTicks categories are mutually exclusive:
+commit/head_execution/head_memory/empty_fetch/empty_branch/stall/other. I/O and
+sleep are grouped under stall without separate reason categories. Fetch-side
+waits cannot be directly accumulated as whole-core stalls. I/O counts only when
+an uncacheable access to a non-RAM address blocks the ROB head; completed posted
+writes are not core stalls. A context suspended while waiting for an interrupt
+counts as sleep; a context Halted after program exit does not. Software
+barrier/futex waits are not inferred from instructions or lack of retirement:
+spinning continues to retire, while sleep is counted from actual suspension.
+No general software peer-wait statistic is available, so it must not be reported
+as a measured zero.
+
+System.cycle_breakdown intersects the states of all switched-in O3 cores on a
+common tick timeline. allCoreStallTicks accumulates only when every core is
+observed in IO or sleep, counting system elapsed time once. All-core stalls
+also have no reason breakdown. Each core's stallTicks is split into
+nonFullStallTicks and allCoreStallOverlapTicks; the system-wide intersection is
+neither the sum nor the minimum of per-core stall times. A dump accounts for
+sleep intervals still awaiting wakeup. Resets and multicore state changes at
+the same tick do not double-count time.
+
+The workspace's experiments/breakdown/report.py normalizes both simulators'
+results into plotting JSON:
+python3 experiments/breakdown/report.py --gem5-out GEM5_OUT --gipsim-out GIPSIM_OUT --out report.json
+Missing new statistics, missing clock information, or incomplete dumps must not
+be replaced with fabricated data. Gaps in GIPSim sleep and gem5 software peer-wait
+coverage are documented as observation limits, without estimating or inventing
+their duration. Older stall categories are merged into stall during export;
+this does not recover prefetch counts omitted from older results. Comparisons
+must also identify which speculative paths each simulator's events include.

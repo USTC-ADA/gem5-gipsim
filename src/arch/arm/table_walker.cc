@@ -576,6 +576,7 @@ TableWalker::processWalkWrapper()
                 std::make_shared<UnimpFault>("Squashed Inst"),
                 currState->req, currState->tc, currState->mode);
         } else {
+            currState->transState->statsRecheck();
             // translate the request now that we know it will work
             stats.walkServiceTime.sample(curTick() - currState->startTime);
             mmu->translateTiming(currState->req, currState->tc,

@@ -352,7 +352,7 @@ class MMU : public BaseMMU
     TlbEntry *lookup(Addr vpn, uint16_t asn, vmid_t vmid,
                      SecurityState ss, bool functional,
                      bool ignore_asn, TranslationRegime target_regime,
-                     bool stage2, BaseMMU::Mode mode);
+                     bool stage2, BaseMMU::Mode mode, Translation *observer = nullptr);
 
     Fault getTE(TlbEntry **te, const RequestPtr &req,
                 ThreadContext *tc, Mode mode,

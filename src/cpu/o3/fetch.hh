@@ -231,6 +231,12 @@ class Fetch
 
     /** Handles retrying the fetch access. */
     void recvReqRetry();
+    bool statsBranchSquash = false;
+    bool branchRecovering() const {
+        if (!statsBranchSquash) return false;
+        for (unsigned i = 0; i < numThreads; ++i) if (fetchStatus[i] == Squashing) return true;
+        return false;
+    }
 
     /** Processes cache completion event. */
     void processCacheCompletion(PacketPtr pkt);
@@ -541,6 +547,7 @@ class Fetch
         /** Stat for total number of cycles spent fetching. */
         statistics::Scalar cycles;
         /** Stat for total number of cycles spent squashing. */
+        statistics::Scalar branchRecoveryTicks;
         statistics::Scalar squashCycles;
         /** Stat for total number of cycles spent waiting for translation */
         statistics::Scalar tlbCycles;

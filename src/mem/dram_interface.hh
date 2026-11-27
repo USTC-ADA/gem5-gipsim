@@ -48,6 +48,7 @@
 
 #include "mem/drampower.hh"
 #include "mem/mem_interface.hh"
+#include "mem/event_stats.hh"
 #include "params/DRAMInterface.hh"
 
 namespace gem5
@@ -583,6 +584,7 @@ class DRAMInterface : public MemInterface
     struct DRAMStats : public statistics::Group
     {
         DRAMStats(DRAMInterface &dram);
+        RequestEventStats events;
 
         void regStats() override;
         void resetStats() override;

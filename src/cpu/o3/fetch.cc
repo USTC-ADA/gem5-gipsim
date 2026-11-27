@@ -162,6 +162,7 @@ Fetch::FetchStatGroup::FetchStatGroup(CPU *cpu, Fetch *fetch)
     ADD_STAT(cycles, statistics::units::Cycle::get(),
              "Number of cycles fetch has run and was not squashing or "
              "blocked"),
+    ADD_STAT(branchRecoveryTicks, statistics::units::Tick::get(), "Fetch squash/recovery ticks caused by control-flow correction"),
     ADD_STAT(squashCycles, statistics::units::Cycle::get(),
              "Number of cycles fetch has spent squashing"),
     ADD_STAT(tlbCycles, statistics::units::Cycle::get(),
@@ -692,6 +693,7 @@ void
 Fetch::doSquash(const PCStateBase &new_pc, const DynInstPtr squashInst,
         ThreadID tid)
 {
+    statsBranchSquash = squashInst && squashInst->isControl();
     DPRINTF(Fetch, "[tid:%i] Squashing, setting PC to: %s.\n",
             tid, new_pc);
 
@@ -816,6 +818,10 @@ Fetch::squash(const PCStateBase &new_pc, const InstSeqNum seq_num,
 void
 Fetch::tick()
 {
+    if (branchRecovering()) {
+        fetchStats.branchRecoveryTicks += cpu->clockPeriod();
+        branchPred->recordRecoveryWait(cpu->clockPeriod());
+    }
     bool status_change = false;
 
     wroteToTimeBuffer = false;

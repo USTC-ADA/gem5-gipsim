@@ -208,7 +208,7 @@ class TLB : public BaseTLB
      * @param mode to differentiate between read/writes/fetches.
      * @return pointer to TLB entry if it exists
      */
-    TlbEntry *multiLookup(const Lookup &lookup_data);
+    TlbEntry *multiLookup(const Lookup &lookup_data, BaseMMU::Translation *observer = nullptr, unsigned level = 0);
 
     virtual ~TLB();
 

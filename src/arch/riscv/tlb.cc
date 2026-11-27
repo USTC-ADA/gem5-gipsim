@@ -357,6 +357,7 @@ TLB::doTranslate(const RequestPtr &req, ThreadContext *tc,
     TlbEntry *e = nullptr;
     if (!memaccess.bypassTLB()) {
         e = lookup(vpn, satp.asid, mode, false);
+        if (translation) translation->statsLookup(0, e != nullptr);
         if (!e) {
             Fault fault = walker->start(tc, translation, req, mode);
             // Atomic translations have translation == nullptr

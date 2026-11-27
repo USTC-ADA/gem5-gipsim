@@ -53,6 +53,7 @@
 #include "base/statistics.hh"
 #include "cpu/o3/comm.hh"
 #include "cpu/o3/commit.hh"
+#include "cpu/o3/breakdown.hh"
 #include "cpu/o3/decode.hh"
 #include "cpu/o3/dyn_inst_ptr.hh"
 #include "cpu/o3/fetch.hh"
@@ -585,6 +586,8 @@ class CPU : public BaseCPU
          * quiesce operation or waiting for an interrupt. */
         statistics::Scalar quiesceCycles;
     } cpuStats;
+    CoreBreakdownStats breakdown;
+    CycleReason inactiveBreakdownReason() const;
 
   public:
     // hardware transactional memory

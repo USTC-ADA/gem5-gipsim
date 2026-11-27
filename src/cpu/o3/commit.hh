@@ -44,6 +44,7 @@
 #include <queue>
 
 #include "base/statistics.hh"
+#include "cpu/o3/breakdown.hh"
 #include "cpu/exetrace.hh"
 #include "cpu/inst_seq.hh"
 #include "cpu/o3/comm.hh"
@@ -137,6 +138,11 @@ class Commit
     /** Returns the name of the Commit. */
     std::string name() const;
 
+    // Return one commit-side category per cycle. Spinning still commits
+    // normally and must not be inferred to mean waiting for another core.
+    bool statsRetired = false;
+    // Ignore this cycle's retirements when predicting the next cycle's wait.
+    CycleReason breakdownReason(bool ignoreRetired = false) const;
     /** Registers probes. */
     void regProbePoints();
 

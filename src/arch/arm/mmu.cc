@@ -1301,6 +1301,7 @@ MMU::translateTiming(const RequestPtr &req, ThreadContext *tc,
     auto& state = updateMiscReg(tc, tran_type, stage2);
 
     assert(translation);
+    if (!stage2) translation = observeTranslation(translation, mode);
 
     translateComplete(req, tc, translation, mode, tran_type,
         stage2, state);
@@ -1622,7 +1623,7 @@ MMU::getTE(TlbEntry **te, const RequestPtr &req, ThreadContext *tc, Mode mode,
 TlbEntry*
 MMU::lookup(Addr va, uint16_t asid, vmid_t vmid, SecurityState ss,
             bool functional, bool ignore_asn, TranslationRegime regime,
-            bool stage2, BaseMMU::Mode mode)
+            bool stage2, BaseMMU::Mode mode, Translation *observer)
 {
     TLB *tlb = getTlb(mode, stage2);
 
@@ -1637,7 +1638,7 @@ MMU::lookup(Addr va, uint16_t asid, vmid_t vmid, SecurityState ss,
     lookup_data.targetRegime = regime;
     lookup_data.mode = mode;
 
-    return tlb->multiLookup(lookup_data);
+    return tlb->multiLookup(lookup_data, observer);
 }
 
 Fault
@@ -1664,7 +1665,7 @@ MMU::getTE(TlbEntry **te, const RequestPtr &req, ThreadContext *tc, Mode mode,
     }
 
     *te = lookup(vaddr, state.asid, state.vmid, ss, false,
-                 false, regime, state.isStage2, mode);
+                 false, regime, state.isStage2, mode, translation);
 
     if (!isCompleteTranslation(*te)) {
         if (req->isPrefetch()) {

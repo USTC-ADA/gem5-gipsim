@@ -264,6 +264,7 @@ Walker::startWalkWrapper()
                 std::make_shared<UnimpFault>("Squashed Inst"),
                 currState->req, currState->tc, currState->mode);
         } else {
+            currState->translation->statsRecheck();
             tlb->translateTiming(currState->req, currState->tc,
                                  currState->translation, currState->mode);
         }

@@ -114,7 +114,8 @@ CPU::CPU(const BaseO3CPUParams &params)
       globalSeqNum(1),
       system(params.system),
       lastRunningCycle(curCycle()),
-      cpuStats(this)
+      cpuStats(this),
+      breakdown(this, system, cpuId(), !params.switched_out)
 {
     fatal_if(FullSystem && params.numThreads > 1,
             "SMT is not supported in O3 in full system mode currently.");
@@ -381,6 +382,13 @@ CPU::tick()
     iew.tick();
 
     commit.tick();
+    // Observe commit state after all pipeline stages update; statistics do
+    // not participate in scheduling.
+    if (commit.statsRetired || breakdown.state() != CycleReason::Sleep) {
+        auto reason = commit.breakdownReason();
+        if (reason == CycleReason::Fetch && fetch.branchRecovering()) reason = CycleReason::Branch;
+        breakdown.state(reason);
+    }
 
     // Now advance the time buffers
     timeBuffer.advance();
@@ -405,6 +413,12 @@ CPU::tick()
             DPRINTF(O3CPU, "Idle!\n");
             lastRunningCycle = curCycle();
             cpuStats.timesIdled++;
+            // Stopping cycle scheduling does not discard the blocking reason;
+            // classify by the ROB head from the next cycle. Ignore this cycle's
+            // retirements so the event wait is not counted as commit time.
+            auto reason = activeThreads.empty() ? inactiveBreakdownReason() : commit.breakdownReason(true);
+            if (reason == CycleReason::Fetch && fetch.branchRecovering()) reason = CycleReason::Branch;
+            breakdown.defer(reason, clockEdge(Cycles(1)));
         } else {
             schedule(tickEvent, clockEdge(Cycles(1)));
             DPRINTF(O3CPU, "Scheduling next tick!\n");
@@ -511,6 +525,15 @@ CPU::totalOps() const
     return total;
 }
 
+CycleReason
+CPU::inactiveBreakdownReason() const
+{
+    // A context halted after program exit is not sleeping for a WFI/HLT wakeup.
+    for (const auto *context : thread)
+        if (context->status() == ThreadContext::Suspended) return CycleReason::Sleep;
+    return CycleReason::Other;
+}
+
 void
 CPU::activateContext(ThreadID tid)
 {
@@ -518,6 +541,7 @@ CPU::activateContext(ThreadID tid)
 
     // Needs to set each stage to running as well.
     activateThread(tid);
+    breakdown.state(CycleReason::Other);
 
     // We don't want to wake the CPU if it is drained. In that case,
     // we just want to flag the thread as active and schedule the tick
@@ -562,6 +586,7 @@ CPU::suspendContext(ThreadID tid)
         unscheduleTickEvent();
         lastRunningCycle = curCycle();
         _status = Idle;
+        breakdown.state(CycleReason::Sleep);
     }
 
     DPRINTF(Quiesce, "Suspending Context\n");
@@ -875,6 +900,7 @@ void
 CPU::switchOut()
 {
     DPRINTF(O3CPU, "Switching out\n");
+    breakdown.enable(false);
     BaseCPU::switchOut();
 
     activityRec.reset();
@@ -889,6 +915,8 @@ void
 CPU::takeOverFrom(BaseCPU *oldCPU)
 {
     BaseCPU::takeOverFrom(oldCPU);
+    breakdown.enable(true);
+    breakdown.state(activeThreads.empty() ? inactiveBreakdownReason() : CycleReason::Other);
 
     fetch.takeOverFrom();
     decode.takeOverFrom();

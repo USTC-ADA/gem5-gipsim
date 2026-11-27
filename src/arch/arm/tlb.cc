@@ -206,15 +206,16 @@ TLB::lookup(Lookup lookup_data)
 }
 
 TlbEntry*
-TLB::multiLookup(const Lookup &lookup_data)
+TLB::multiLookup(const Lookup &lookup_data, BaseMMU::Translation *observer, unsigned level)
 {
     TlbEntry* te = lookup(lookup_data);
+    if (observer) observer->statsLookup(level, te && !te->partial);
 
     if (te) {
         checkPromotion(te, lookup_data.mode);
     } else {
         if (auto tlb = static_cast<TLB*>(nextLevel())) {
-            te = tlb->multiLookup(lookup_data);
+            te = tlb->multiLookup(lookup_data, observer, level + 1);
             if (te && !lookup_data.functional &&
                 (!te->partial || partialLevels[te->lookupLevel])) {
                 // Insert entry only if this is not a functional

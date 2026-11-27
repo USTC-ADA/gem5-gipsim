@@ -335,6 +335,9 @@ Cache::handleTimingReqMiss(PacketPtr pkt, CacheBlk *blk, Tick forward_time,
         assert(!blk || !blk->isValid());
 
         stats.cmdStats(pkt).mshrUncacheable[pkt->req->requestorId()]++;
+        // This branch bypasses BaseCache's miss entry point; register
+        // uncacheable reads and writes separately.
+        stats.events.begin(pkt, system, 4);
 
         if (pkt->isWrite()) {
             allocateWriteBuffer(pkt, forward_time);
@@ -398,6 +401,10 @@ Cache::handleTimingReqMiss(PacketPtr pkt, CacheBlk *blk, Tick forward_time,
             pf->allocate();
             assert(pf->matchAddr(pkt));
             assert(pf->getSize() == pkt->getSize());
+        } else {
+            // A software prefetch reusing an existing miss sends no new
+            // request, but still counts as a pending-fill hit.
+            stats.events.record(1, 3, false, 0);
         }
 
         pkt->makeTimingResponse();
@@ -770,6 +777,9 @@ Cache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt, CacheBlk *blk)
                 // immediately with dummy data so the core would be able to
                 // retire it. This request completes right here, so we
                 // deallocate it.
+                // No response is sent, but account for the wait and release
+                // the Request held by the statistics table.
+                stats.events.complete(tgt_pkt->req, curTick() + pkt->headerDelay);
                 delete tgt_pkt;
                 break; // skip response
             }
@@ -902,12 +912,14 @@ Cache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt, CacheBlk *blk)
             }
             // Reset the bus additional time as it is now accounted for
             tgt_pkt->headerDelay = tgt_pkt->payloadDelay = 0;
+            stats.events.complete(tgt_pkt->req, completion_time);
             cpuSidePort.schedTimingResp(tgt_pkt, completion_time);
             break;
 
           case MSHR::Target::FromPrefetcher:
             assert(tgt_pkt->cmd == MemCmd::HardPFReq);
             from_pref = true;
+            stats.events.complete(tgt_pkt->req, curTick() + pkt->headerDelay);
 
             delete tgt_pkt;
             break;
@@ -1485,6 +1497,7 @@ Cache::sendMSHRQueuePacket(MSHR* mshr)
             }
 
             // given that no response is expected, delete Request and Packet
+            stats.events.cancel(tgt_pkt->req);
             delete tgt_pkt;
 
             return false;

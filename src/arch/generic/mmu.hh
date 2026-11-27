@@ -41,6 +41,7 @@
 #include <set>
 
 #include "mem/request.hh"
+#include "mem/event_stats.hh"
 #include "mem/translation_gen.hh"
 #include "params/BaseMMU.hh"
 #include "sim/sim_object.hh"
@@ -66,6 +67,11 @@ class BaseMMU : public SimObject
          * walk.
          */
         virtual void markDelayed() = 0;
+        // Observe lookup levels and queued rechecks without affecting the
+        // translation result or walker scheduling.
+        virtual void statsLookup(unsigned level, bool hit) {}
+        virtual void statsRecheck() {}
+        virtual bool statsObserved() const { return false; }
 
         /*
          * The memory for this object may be dynamically allocated, and it may
@@ -88,8 +94,17 @@ class BaseMMU : public SimObject
     typedef BaseMMUParams Params;
 
     BaseMMU(const Params &p)
-      : SimObject(p), dtb(p.dtb), itb(p.itb)
-    {}
+      : SimObject(p), instructionEvents(this, "instruction_events"), dataEvents(this, "data_events"), dtb(p.dtb), itb(p.itb)
+    {
+        for (auto events : {&instructionEvents, &dataEvents}) {
+            for (auto vector : {&events->completed, &events->cancelled, &events->readCounts, &events->writeCounts}) {
+                vector->subname(0, "l1_hit"); vector->subname(1, "l2_hit"); vector->subname(2, "table_walk");
+            }
+            events->counts.subname(0, "l1_hit"); events->waitTicks.subname(0, "l1_hit");
+            events->counts.subname(1, "l2_hit"); events->waitTicks.subname(1, "l2_hit");
+            events->counts.subname(2, "table_walk"); events->waitTicks.subname(2, "table_walk");
+        }
+    }
 
     BaseTLB*
     getTlb(Mode mode) const
@@ -106,6 +121,8 @@ class BaseMMU : public SimObject
      * and pupulating the instruction/data/unified containers accordingly
      */
     void init() override;
+    RequestEventStats instructionEvents, dataEvents;
+    Translation *observeTranslation(Translation *translation, Mode mode);
 
     virtual void flushAll();
 

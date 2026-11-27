@@ -368,6 +368,7 @@ DRAMInterface::doBurstAccess(MemPacket* mem_pkt, Tick next_burst_at,
 
     // for the state we need to track if it is a row hit or not
     bool row_hit = true;
+    const unsigned row_outcome = bank_ref.openRow == mem_pkt->row ? 0 : bank_ref.openRow == Bank::NO_ROW ? 1 : 2;
 
     // Determine the access latency and update the bank state
     if (bank_ref.openRow == mem_pkt->row) {
@@ -430,6 +431,10 @@ DRAMInterface::doBurstAccess(MemPacket* mem_pkt, Tick next_burst_at,
         mem_pkt->readyTime = cmd_at + tWL + tBURST;
     }
 
+    unsigned source = mem_pkt->eventSource;
+    const auto &requestor = system()->getRequestorName(mem_pkt->requestorId());
+    if (source == 1 && (requestor.find("walker") != std::string::npos || requestor.find("ptw") != std::string::npos)) source = 2;
+    stats.events.record(row_outcome, source, !mem_pkt->isRead(), mem_pkt->readyTime - std::max(mem_pkt->entryTime, stats.events.resetTick));
     rank_ref.lastBurstTick = cmd_at;
 
     // update the time for the next read/write burst for each
@@ -1843,7 +1848,7 @@ DRAMInterface::DRAMStats::resetStats()
 }
 
 DRAMInterface::DRAMStats::DRAMStats(DRAMInterface &_dram)
-    : statistics::Group(&_dram),
+    : statistics::Group(&_dram), events(&_dram),
     dram(_dram),
 
     ADD_STAT(readBursts, statistics::units::Count::get(),
@@ -1916,6 +1921,11 @@ DRAMInterface::DRAMStats::DRAMStats(DRAMInterface &_dram)
 void
 DRAMInterface::DRAMStats::regStats()
 {
+    for (auto vector : {&events.completed, &events.cancelled, &events.readCounts, &events.writeCounts}) {
+        vector->subname(0, "row_hit"); vector->subname(1, "row_closed"); vector->subname(2, "row_conflict");
+    }
+    events.counts.subname(0, "row_hit"); events.counts.subname(1, "row_closed"); events.counts.subname(2, "row_conflict");
+    events.waitTicks.subname(0, "row_hit"); events.waitTicks.subname(1, "row_closed"); events.waitTicks.subname(2, "row_conflict");
     using namespace statistics;
 
     avgQLat.precision(2);

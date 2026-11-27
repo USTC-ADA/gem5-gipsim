@@ -49,6 +49,42 @@
 namespace gem5
 {
 
+namespace {
+// The proxy shares the original callback's lifetime and accounts for latency
+// at the actual completion time of an asynchronous translation.
+class ObservedTranslation final : public BaseMMU::Translation {
+    BaseMMU::Translation *target;
+    RequestEventStats &stats;
+    Tick begin = curTick();
+    unsigned outcome = 4;
+    bool write, seen = false, rechecked = false;
+  public:
+    ObservedTranslation(BaseMMU::Translation *original, RequestEventStats &events, bool is_write)
+      : target(original), stats(events), write(is_write) {}
+    bool statsObserved() const override { return true; }
+    bool squashed() const override { return target->squashed(); }
+    void markDelayed() override { target->markDelayed(); }
+    void statsRecheck() override { rechecked = true; }
+    void statsLookup(unsigned level, bool hit) override {
+        if (!seen) { outcome = hit ? (level ? 1 : 0) : 2; seen = true; }
+        else if (hit && level && outcome == 2) outcome = 1;
+    }
+    void finish(const Fault &fault, const RequestPtr &req, ThreadContext *tc, BaseMMU::Mode mode) override {
+        if (fault != NoFault) ++stats.faultCount;
+        else stats.record(rechecked ? 3 : outcome, mode == BaseMMU::Execute ? 0 : 1,
+                          write, curTick() - std::max(begin, stats.resetTick));
+        target->finish(fault, req, tc, mode);
+        delete this;
+    }
+};
+}
+BaseMMU::Translation *
+BaseMMU::observeTranslation(Translation *translation, Mode mode)
+{
+    if (!translation || translation->statsObserved()) return translation;
+    return new ObservedTranslation(translation, mode == Execute ? instructionEvents : dataEvents, mode == Write);
+}
+
 void
 BaseMMU::init()
 {
@@ -118,7 +154,7 @@ void
 BaseMMU::translateTiming(const RequestPtr &req, ThreadContext *tc,
                          BaseMMU::Translation *translation, BaseMMU::Mode mode)
 {
-    return getTlb(mode)->translateTiming(req, tc, translation, mode);
+    return getTlb(mode)->translateTiming(req, tc, observeTranslation(translation, mode), mode);
 }
 
 Fault

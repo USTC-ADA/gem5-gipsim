@@ -310,6 +310,10 @@ void
 BaseCache::handleTimingReqMiss(PacketPtr pkt, MSHR *mshr, CacheBlk *blk,
                                Tick forward_time, Tick request_time)
 {
+    if (pkt) {
+        if (pkt->isWriteback()) stats.events.record(mshr ? 1 : 2, 4, true, forward_time > curTick() ? forward_time - curTick() : 0);
+        else stats.events.begin(pkt, system, pkt->req->isUncacheable() ? 4 : mshr ? 1 : 2);
+    }
     if (writeAllocator &&
         pkt && pkt->isWrite() && !pkt->req->isUncacheable()) {
         writeAllocator->updateMode(pkt->getAddr(), pkt->getSize(),
@@ -460,6 +464,8 @@ BaseCache::recvTimingReq(PacketPtr pkt)
             blk->clearPrefetched();
         }
 
+        if (pkt->isRead() || pkt->isWrite())
+            stats.events.record(0, RequestEventStats::source(pkt, system), pkt->isWrite(), request_time - curTick());
         handleTimingReqHit(pkt, blk, request_time);
     } else {
         handleTimingReqMiss(pkt, blk, forward_time, request_time);
@@ -482,6 +488,10 @@ BaseCache::handleUncacheableWriteResp(PacketPtr pkt)
 {
     Tick completion_time = clockEdge(responseLatency) +
         pkt->headerDelay + pkt->payloadDelay;
+
+    // Uncacheable writes bypass MSHR responses; complete and remove their
+    // in-flight statistics here.
+    stats.events.complete(pkt->req, completion_time);
 
     // Reset the bus additional time as it is now accounted for
     pkt->headerDelay = pkt->payloadDelay = 0;
@@ -915,18 +925,23 @@ BaseCache::getNextQueueEntry()
                 DPRINTF(HWPrefetch, "Prefetch %#x has hit in cache, "
                         "dropped.\n", pf_addr);
                 prefetcher->pfHitInCache();
+                // Drop prefetches immediately when a copy or request already
+                // exists, without inventing fill wait time.
+                stats.events.record(0, 3, false, 0);
                 // free the request and packet
                 delete pkt;
             } else if (mshrQueue.findMatch(pf_addr, pkt->isSecure())) {
                 DPRINTF(HWPrefetch, "Prefetch %#x has hit in a MSHR, "
                         "dropped.\n", pf_addr);
                 prefetcher->pfHitInMSHR();
+                stats.events.record(1, 3, false, 0);
                 // free the request and packet
                 delete pkt;
             } else if (writeBuffer.findMatch(pf_addr, pkt->isSecure())) {
                 DPRINTF(HWPrefetch, "Prefetch %#x has hit in the "
                         "Write Buffer, dropped.\n", pf_addr);
                 prefetcher->pfHitInWB();
+                stats.events.record(1, 3, false, 0);
                 // free the request and packet
                 delete pkt;
             } else {
@@ -934,6 +949,10 @@ BaseCache::getNextQueueEntry()
                 // (hwpf_mshr_misses)
                 assert(pkt->req->requestorId() < system->maxRequestors());
                 stats.cmdStats(pkt).mshrMisses[pkt->req->requestorId()]++;
+
+                // Local prefetches bypass recvTimingReq; register them here
+                // and account for latency on the response path.
+                stats.events.begin(pkt, system, 2);
 
                 // allocate an MSHR and return it, note
                 // that we send the packet straight away, so do not
@@ -2214,7 +2233,7 @@ BaseCache::CacheCmdStats::regStatsFromParent()
 }
 
 BaseCache::CacheStats::CacheStats(BaseCache &c)
-    : statistics::Group(&c), cache(c),
+    : statistics::Group(&c), events(&c), cache(c),
 
     ADD_STAT(demandHits, statistics::units::Count::get(),
              "number of demand (read+write) hits"),

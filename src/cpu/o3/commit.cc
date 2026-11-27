@@ -576,6 +576,7 @@ Commit::squashAfter(ThreadID tid, const DynInstPtr &head_inst)
 void
 Commit::tick()
 {
+    statsRetired = false;
     wroteToTimeBuffer = false;
     _nextStatus = Inactive;
 
@@ -640,6 +641,26 @@ Commit::tick()
     }
 
     updateStatus();
+}
+
+CycleReason
+Commit::breakdownReason(bool ignoreRetired) const
+{
+    if (statsRetired && !ignoreRetired) return CycleReason::Commit;
+    for (ThreadID tid : *activeThreads) {
+        if (rob->isEmpty(tid)) continue;
+        const auto &head = rob->readHeadInst(tid);
+        if (head->isSquashed() || head->getFault() != NoFault) return CycleReason::Other;
+        if (head->isMemRef()) {
+            if (!head->translationStarted()) return CycleReason::Execution;
+            if (head->isExecuted()) return CycleReason::Other;
+            if ((head->memReqFlags & Request::UNCACHEABLE) &&
+                !cpu->system->isMemAddr(head->physEffAddr)) return CycleReason::Io;
+            return CycleReason::Memory;
+        }
+        return head->readyToCommit() ? CycleReason::Other : CycleReason::Execution;
+    }
+    return CycleReason::Fetch;
 }
 
 void
@@ -961,6 +982,7 @@ Commit::commitInsts()
 
             if (commit_success) {
                 ++num_committed;
+                statsRetired = true;
                 cpu->commitStats[tid]
                     ->committedInstType[head_inst->opClass()]++;
                 stats.committedInstType[tid][head_inst->opClass()]++;

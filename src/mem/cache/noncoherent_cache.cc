@@ -288,6 +288,7 @@ NoncoherentCache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt,
                 tgt_pkt->copyError(pkt);
 
             // Reset the bus additional time as it is now accounted for
+            stats.events.complete(tgt_pkt->req, completion_time);
             tgt_pkt->headerDelay = tgt_pkt->payloadDelay = 0;
             cpuSidePort.schedTimingResp(tgt_pkt, completion_time);
             break;
@@ -301,6 +302,7 @@ NoncoherentCache::serviceMSHRTargets(MSHR *mshr, const PacketPtr pkt,
 
             // We have filled the block and the prefetcher does not
             // require responses.
+            stats.events.complete(tgt_pkt->req, curTick() + pkt->headerDelay);
             delete tgt_pkt;
             break;
 

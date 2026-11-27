@@ -394,6 +394,7 @@ class BPredUnit : public SimObject
         const bool uncond;
 
         /** Whether or not it was predicted taken. */
+        Tick predictionTick = curTick();
         bool predTaken;
 
         /** To record the actual outcome of the branch */
@@ -490,11 +491,25 @@ class BPredUnit : public SimObject
     IndirectPredictor * iPred;
 
     /** Statistics */
+  public:
+    void recordRecoveryWait(Tick ticks) { stats.recoveryWaitTicks += ticks; }
+  protected:
+
     struct BPredUnitStats : public statistics::Group
     {
         BPredUnitStats(BPredUnit *bp);
 
+        Tick resetTick = curTick();
+        void resetStats() override
+        {
+            statistics::Group::resetStats();
+            resetTick = curTick();
+        }
+
         /** Stats per branch type */
+        statistics::Scalar correctCount, directionErrorCount, targetErrorCount;
+        statistics::Scalar mispredictResolutionTicks, recoveryWaitTicks;
+        statistics::Formula totalWaitTicks;
         statistics::Vector2d lookups;
         statistics::Vector2d squashes;
         statistics::Vector2d corrected;
