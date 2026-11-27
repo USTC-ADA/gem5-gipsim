@@ -28,7 +28,11 @@
 #ifndef __ARCH_X86_INSTS_MICRODEBUG_HH__
 #define __ARCH_X86_INSTS_MICRODEBUG_HH__
 
+#include <map>
+#include <string>
+
 #include "arch/x86/insts/microop.hh"
+#include "base/logging.hh"
 
 namespace gem5
 {
@@ -63,6 +67,51 @@ class MicroDebug : public X86ISA::X86MicroopBase
         printMnemonic(response, instMnem, mnemonic);
         response << "\"" << fault->message() << "\"";
 
+        return response.str();
+    }
+};
+
+// Emit diagnostics only, without generating a fault or manually changing PC.
+class MicroWarnOnceNoFault : public X86MicroopBase
+{
+  private:
+    const std::string message;
+    bool &warned;
+
+    static bool &
+    warningToken(const std::string &message)
+    {
+        // Share deduplication state by message, matching the original
+        // warn_once behavior across instructions and cores.
+        static std::map<std::string, bool> tokens;
+        return tokens[message];
+    }
+
+  public:
+    MicroWarnOnceNoFault(ExtMachInst mach_inst, const char *inst_mnem,
+                        uint64_t set_flags, const std::string &_message) :
+        X86MicroopBase(mach_inst, "warn_once_nofault", inst_mnem,
+                      set_flags, No_OpClass),
+        message(_message), warned(warningToken(_message))
+    {}
+
+    Fault
+    execute(ExecContext *xc, trace::InstRecord *traceData) const override
+    {
+        if (!warned) {
+            warned = true;
+            warn("%s", message);
+        }
+        return NoFault;
+    }
+
+    std::string
+    generateDisassembly(Addr pc,
+                        const loader::SymbolTable *symtab) const override
+    {
+        std::stringstream response;
+        printMnemonic(response, instMnem, mnemonic);
+        response << "\"" << message << "\"";
         return response.str();
     }
 };

@@ -445,6 +445,11 @@ class CacheBlk : public TaggedEntry
                 }
             }
 
+            // A failed SC in the MSHR must not succeed because a later
+            // load-locked has installed a matching reservation.
+            if (pkt->cmd == MemCmd::StoreCondFailReq)
+                success = false;
+
             req->setExtraData(success ? 1 : 0);
             // clear any intersected locks from other contexts (our LL
             // should already have cleared them)

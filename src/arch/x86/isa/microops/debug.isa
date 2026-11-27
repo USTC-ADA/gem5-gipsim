@@ -157,4 +157,16 @@ let {{
     buildDebugMicro("hack", True)
     buildDebugMicro("inform", True)
     buildDebugMicro("warn", True)
+
+    class WarnOnceNoFault(X86Microop):
+        def __init__(self, message):
+            self.message = message
+
+        def getAllocator(self, microFlags):
+            return '''new X86ISA::MicroWarnOnceNoFault(
+                    machInst, macrocodeBlock, %(flags)s, "%(message)s")''' % {
+                "flags": self.microFlagsText(microFlags),
+                "message": self.message}
+
+    microopClasses["warn_once_nofault"] = WarnOnceNoFault
 }};

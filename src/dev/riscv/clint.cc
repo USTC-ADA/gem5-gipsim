@@ -170,9 +170,13 @@ Clint::read(PacketPtr pkt)
     registers.read(pkt->getAddr(), pkt->getPtr<void>(), pkt->getSize());
 
     if (is_atomic) {
-        // Perform atomic operation
+        // AMOs update the register but return its previous value.
+        const auto *old = pkt->getConstPtr<uint8_t>();
+        std::vector<uint8_t> old_data(old, old + pkt->getSize());
         (*(pkt->getAtomicOp()))(pkt->getPtr<uint8_t>());
-        return write(pkt);
+        Tick delay = write(pkt);
+        pkt->setData(old_data.data());
+        return delay;
     } else {
         pkt->makeResponse();
         return pioDelay;
